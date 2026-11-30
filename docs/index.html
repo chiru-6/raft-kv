@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>raft-kv · Raft consensus, live in your browser</title>
+<meta name="description" content="Interactive Raft simulator for raft-kv, a distributed key-value store in Go. Crash the leader, partition a node, and watch leader election and log replication happen.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='7' r='4' fill='%2300ADD8'/%3E%3Ccircle cx='7' cy='24' r='4' fill='%2300ADD8'/%3E%3Ccircle cx='25' cy='24' r='4' fill='%2300ADD8'/%3E%3Cpath d='M16 7L7 24L25 24Z' fill='none' stroke='%2300ADD8' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="eyebrow">raft-kv · interactive demo</div>
+      <h1>Watch Raft keep a cluster consistent</h1>
+      <p class="sub">This is a browser simulation of the algorithm behind <a href="https://github.com/chiru-6/raft-kv">raft-kv</a>, my distributed key-value store written in Go. Crash the leader, cut a node off from the others, write some keys, and watch the cluster elect a new leader and agree on one history.</p>
+    </div>
+    <a class="gh" href="https://github.com/chiru-6/raft-kv">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      Go source
+    </a>
+  </header>
+
+  <section class="scenarios" aria-label="Guided scenarios">
+    <button data-scenario="crash"><b>1 · Crash the leader</b><span>A follower times out and wins an election. Restart the old leader and it rejoins as a follower.</span></button>
+    <button data-scenario="write"><b>2 · Write five keys</b><span>The leader appends, replicates, and commits once a majority holds each entry.</span></button>
+    <button data-scenario="partition"><b>3 · Partition a follower</b><span>Run it with Pre-Vote off, then on. Without it, the rejoining node forces a needless election.</span></button>
+  </section>
+
+  <main class="stage">
+    <section class="card sim">
+      <div class="sim-head">
+        <div class="status" id="status" aria-live="polite">Starting up…</div>
+        <div class="ctl">
+          <label class="switch"><input type="checkbox" id="prevote" checked> Pre-Vote</label>
+          <label class="sel">Nodes <select id="size"><option>3</option><option selected>5</option></select></label>
+        </div>
+      </div>
+      <svg id="cluster" viewBox="0 0 600 480" role="img" aria-label="Cluster diagram. Click a node to select it."></svg>
+      <div class="legend">
+        <span><i style="background:var(--ae)"></i>AppendEntries</span>
+        <span><i style="background:var(--hb)"></i>heartbeat</span>
+        <span><i style="background:var(--vote)"></i>RequestVote</span>
+        <span><i style="background:var(--pre)"></i>PreVote</span>
+        <span><i class="ring"></i>ring = election timer</span>
+      </div>
+      <div class="toolbar">
+        <button id="put" class="primary">PUT a key</button>
+        <span class="sep"></span>
+        <span class="target">Selected: <b id="sel-name">none</b></span>
+        <button id="crash" disabled>Crash</button>
+        <button id="isolate" disabled>Isolate</button>
+        <button id="timeout" disabled title="Make this node's election timer fire now">Time out now</button>
+        <span class="sep"></span>
+        <button id="pause" aria-pressed="false">Pause</button>
+        <label class="speed">Speed <input type="range" id="speed" min="0.25" max="2" step="0.25" value="1"></label>
+        <button id="reset">Reset</button>
+      </div>
+      <p class="tip">Tip: click a node to select it, then crash, isolate or restart it.</p>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h2>Logs</h2>
+        <p class="cap">Each cell is a log entry, labelled with its term. Solid cells are committed; outlined cells are not yet.</p>
+        <div id="logs" class="logs"></div>
+      </section>
+      <section class="card">
+        <h2>Key-value state</h2>
+        <p class="cap">What each node has applied from its committed log.</p>
+        <div id="kv"></div>
+      </section>
+      <section class="card">
+        <h2>Events</h2>
+        <ol id="events" class="events"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <section class="card explain">
+    <h2>What you're looking at</h2>
+    <div class="grid3">
+      <div><h3>Leader election</h3><p>Every follower runs a randomized election timer (the ring). If it hears nothing from a leader before the timer runs out, it asks the others for votes. A candidate needs a majority, so two leaders can never exist in the same term.</p></div>
+      <div><h3>Log replication</h3><p>The leader appends each write to its log and sends it in AppendEntries. An entry is committed once a majority stores it, and only entries from the leader's own term are committed by counting. A new leader first appends a no-op so older entries commit too.</p></div>
+      <div><h3>Pre-Vote</h3><p>A node cut off from the cluster keeps timing out. Without Pre-Vote its term climbs, and when it rejoins that higher term makes a healthy leader step down. With Pre-Vote it first asks "would you vote for me?" and never bumps its term unless a majority says yes.</p></div>
+    </div>
+    <p class="note">The real implementation in Go adds what a browser demo leaves out: fsync'd CRC-checked logs, group commit, fast conflict backtracking, exactly-once client writes, linearizable reads and an HTTP API. See the <a href="https://github.com/chiru-6/raft-kv#readme">README</a> and the <a href="https://github.com/chiru-6/raft-kv/blob/main/raft/node.go">raft package</a>. Timings here are slowed down about 10× so you can follow each message.</p>
+  </section>
+
+  <footer>Built by <a href="https://portfolio-delta-black-88.vercel.app/">Chirandan Raaman Murugan</a> · simulation is plain JavaScript, no dependencies · <a href="https://raft.github.io/raft.pdf">Raft paper</a></footer>
+</div>
+<script src="sim.js"></script>
+</body>
+</html>

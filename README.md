@@ -4,6 +4,8 @@
 ![Go](https://img.shields.io/badge/Go-1.22+-00ADD8?logo=go)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 
+**▶ Interactive demo: [chiru-6.github.io/raft-kv](https://chiru-6.github.io/raft-kv/)** — crash the leader, partition a node and watch Raft recover, in your browser.
+
 A distributed, strongly consistent key-value store built on my own implementation of the **Raft consensus algorithm** in Go, with no third-party dependencies.
 
 Run three nodes, kill the leader, and the cluster elects a new one in about a quarter of a second without losing an acknowledged write. Restart the old leader and it catches up from its on-disk log.
